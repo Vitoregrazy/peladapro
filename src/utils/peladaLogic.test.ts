@@ -25,6 +25,7 @@ import {
   selectBestOtaManifest,
   shouldBlockForMandatoryUpdate,
 } from '../services/otaHelpers';
+import { getLicenseStatus } from '../services/licenseService';
 import { MatchRules, Player, RiggingConfig } from '../types/pelada';
 
 test('parseWhatsAppList extracts goalkeepers and outfield players from typical WhatsApp text', () => {
@@ -825,4 +826,11 @@ test('swapPlayersBetweenTeams ignores same-team, self-swap, and invalid team IDs
     swapPlayersBetweenTeams(teams, { teamId: teams[0].id, playerId: pA }, { teamId: 'team-999', playerId: pB }),
     teams
   );
+});
+
+test('getLicenseStatus returns permanent unlocked access for all users without trial expiration', () => {
+  const status = getLicenseStatus();
+  assert.equal(status.isVip, true);
+  assert.equal(status.isExpired, false);
+  assert.equal(status.isTrialActive, false);
 });

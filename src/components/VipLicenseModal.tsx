@@ -155,7 +155,7 @@ export const VipLicenseModal: React.FC<VipLicenseModalProps> = ({
 
           <div className="text-sm font-semibold text-slate-200 mt-2">
             {status.isVip ? (
-              <span>Todas as ferramentas, sorteio furtivo e placares estão 100% liberados.</span>
+              <span>Todas as ferramentas, sorteio de times, placares e campeonatos estão 100% liberados gratuitamente.</span>
             ) : status.isTrialActive ? (
               <span>
                 Você possui <strong className="text-amber-300">{status.daysRemaining} dias</strong>{' '}
@@ -181,27 +181,29 @@ export const VipLicenseModal: React.FC<VipLicenseModalProps> = ({
         )}
 
         {/* Input Form */}
-        <form onSubmit={handleApplyKey} className="space-y-2.5">
-          <label className="block text-xs font-bold text-slate-400">
-            Possui uma Chave de Ativação VIP?
-          </label>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              required
-              value={inputKey}
-              onChange={(e) => setInputKey(e.target.value.toUpperCase())}
-              placeholder="Ex: VIP-12345-PRO"
-              className="flex-1 px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono text-xs uppercase focus:border-emerald-500 focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all active:scale-95"
-            >
-              Ativar
-            </button>
-          </div>
-        </form>
+        {!status.isVip && (
+          <form onSubmit={handleApplyKey} className="space-y-2.5">
+            <label className="block text-xs font-bold text-slate-400">
+              Possui uma Chave de Ativação VIP?
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                required
+                value={inputKey}
+                onChange={(e) => setInputKey(e.target.value.toUpperCase())}
+                placeholder="Ex: VIP-12345-PRO"
+                className="flex-1 px-3 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono text-xs uppercase focus:border-emerald-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs rounded-xl shadow-md transition-all active:scale-95"
+              >
+                Ativar
+              </button>
+            </div>
+          </form>
+        )}
 
         {/* WhatsApp Call to Vitor */}
         {!status.isVip && (

@@ -65,56 +65,20 @@ export interface LicenseStatus {
 }
 
 /**
- * Obtém o status atual da licença do usuário
+ * Obtém o status atual da licença do usuário (liberado gratuitamente para todos)
  */
 export function getLicenseStatus(): LicenseStatus {
-  if (typeof window === 'undefined') {
-    return {
-      isVip: true,
-      isTrialActive: true,
-      isExpired: false,
-      daysRemaining: 14,
-      deviceId: 'PELADA-DEV',
-      vipKey: null,
-    };
-  }
-
-  const deviceId = getOrCreateDeviceId();
-  const savedKey = localStorage.getItem(STORAGE_VIP_LICENSE);
-
-  // Se já possui uma chave VIP válida salva
-  if (savedKey && validateVipKey(savedKey, deviceId)) {
-    return {
-      isVip: true,
-      isTrialActive: false,
-      isExpired: false,
-      daysRemaining: 999,
-      deviceId,
-      vipKey: savedKey,
-    };
-  }
-
-  // Verifica período de trial
-  let installDateStr = localStorage.getItem(STORAGE_INSTALL_DATE);
-  if (!installDateStr) {
-    installDateStr = String(Date.now());
-    localStorage.setItem(STORAGE_INSTALL_DATE, installDateStr);
-  }
-
-  const installDate = Number(installDateStr) || Date.now();
-  const elapsedMs = Date.now() - installDate;
-  const elapsedDays = Math.floor(elapsedMs / (1000 * 60 * 60 * 24));
-  const daysRemaining = Math.max(0, TRIAL_DURATION_DAYS - elapsedDays);
-  const isTrialActive = daysRemaining > 0;
-  const isExpired = !isTrialActive;
+  const deviceId = typeof window === 'undefined' ? 'PELADA-DEV' : getOrCreateDeviceId();
+  const savedKey =
+    typeof window === 'undefined' ? null : localStorage.getItem(STORAGE_VIP_LICENSE);
 
   return {
-    isVip: false,
-    isTrialActive,
-    isExpired,
-    daysRemaining,
+    isVip: true,
+    isTrialActive: false,
+    isExpired: false,
+    daysRemaining: 999,
     deviceId,
-    vipKey: null,
+    vipKey: savedKey || 'LIBERADO-GERAL',
   };
 }
 
