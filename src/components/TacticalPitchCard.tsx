@@ -9,6 +9,8 @@ interface TacticalPitchCardProps {
   onSendToMatch?: () => void;
   isMyTeam?: boolean;
   myAthleteName?: string | null;
+  armedSwap?: { teamId: string; playerId: string } | null;
+  onSecretPlayerTap?: (teamId: string, playerId: string) => void;
 }
 
 /**
@@ -91,6 +93,8 @@ export const TacticalPitchCard: React.FC<TacticalPitchCardProps> = ({
   camouflageStars = false,
   isMyTeam = false,
   myAthleteName = null,
+  armedSwap = null,
+  onSecretPlayerTap,
 }) => {
   const coords = getFormationCoordinates(team.linePlayers.length);
   const slotLabel =
@@ -106,6 +110,14 @@ export const TacticalPitchCard: React.FC<TacticalPitchCardProps> = ({
     if (!name || !myAthleteName) return false;
     return name.trim().toLowerCase() === myAthleteName.trim().toLowerCase();
   };
+
+  const isArmedPlayer = (playerId?: string) =>
+    Boolean(
+      playerId &&
+        armedSwap &&
+        armedSwap.teamId === team.id &&
+        armedSwap.playerId === playerId
+    );
 
   return (
     <div
@@ -215,20 +227,29 @@ export const TacticalPitchCard: React.FC<TacticalPitchCardProps> = ({
         {team.linePlayers.map((player, i) => {
           const pos = coords[i] || { x: 50, y: 50 };
           const firstName = player.name.split(' ')[0];
+          const armed = isArmedPlayer(player.id);
           return (
             <div
               key={player.id}
+              onClick={
+                onSecretPlayerTap
+                  ? () => onSecretPlayerTap(team.id, player.id)
+                  : undefined
+              }
               style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center pointer-events-none"
+              className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center p-1 select-none touch-manipulation"
             >
               <div
-                className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-slate-950 shadow-md border border-white/80 tabular-nums"
+                className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-slate-950 shadow-md border tabular-nums transition-transform ${
+                  armed ? 'border-white ring-1 ring-white/50 scale-105' : 'border-white/80'
+                }`}
                 style={{ backgroundColor: team.accentHex }}
               >
                 {i + 2}
               </div>
               <span className="mt-0.5 px-1.5 py-0.2 bg-slate-950/85 text-slate-100 text-[10px] font-medium rounded whitespace-nowrap max-w-[78px] truncate">
                 {firstName}
+                {armed ? '.' : ''}
               </span>
             </div>
           );
@@ -237,15 +258,26 @@ export const TacticalPitchCard: React.FC<TacticalPitchCardProps> = ({
         {/* Goalkeeper on Pitch */}
         {rules.goalkeepersPerTeam > 0 && (
           <div
+            onClick={
+              onSecretPlayerTap && team.goalkeeper
+                ? () => onSecretPlayerTap(team.id, team.goalkeeper!.id)
+                : undefined
+            }
             style={{ left: '50%', top: '88%' }}
-            className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center pointer-events-none"
+            className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center p-1 select-none touch-manipulation"
           >
-            <div className="w-6 h-6 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center text-[10px] font-bold border border-white shadow-md">
+            <div
+              className={`w-6 h-6 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center text-[10px] font-bold border border-white shadow-md transition-transform ${
+                isArmedPlayer(team.goalkeeper?.id) ? 'ring-1 ring-white/50 scale-105' : ''
+              }`}
+            >
               GK
             </div>
             <span className="mt-0.5 px-1.5 bg-slate-950/90 text-amber-300 text-[10px] font-semibold rounded whitespace-nowrap max-w-[105px] truncate">
               {team.goalkeeper
-                ? `${team.goalkeeper.name.split(' ')[0]}${team.goalkeeper.isImprovisedGK ? ' (Rodízio)' : ''}`
+                ? `${team.goalkeeper.name.split(' ')[0]}${
+                    team.goalkeeper.isImprovisedGK ? ' (Rodízio)' : ''
+                  }${isArmedPlayer(team.goalkeeper.id) ? '.' : ''}`
                 : 'Sem Goleiro'}
             </span>
           </div>
@@ -255,7 +287,14 @@ export const TacticalPitchCard: React.FC<TacticalPitchCardProps> = ({
       {/* Player Roster List */}
       <div className="divide-y divide-slate-800/80 text-sm">
         {rules.goalkeepersPerTeam > 0 && (
-          <div className="py-2 flex items-center justify-between gap-2">
+          <div
+            onClick={
+              onSecretPlayerTap && team.goalkeeper
+                ? () => onSecretPlayerTap(team.id, team.goalkeeper!.id)
+                : undefined
+            }
+            className="py-2 flex items-center justify-between gap-2 select-none touch-manipulation"
+          >
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-xs font-mono font-semibold text-amber-400 w-6 shrink-0">
                 GOL
@@ -265,6 +304,7 @@ export const TacticalPitchCard: React.FC<TacticalPitchCardProps> = ({
                   <>
                     <span className={isMe(team.goalkeeper.name) ? 'text-emerald-400 font-bold' : ''}>
                       {team.goalkeeper.name}
+                      {isArmedPlayer(team.goalkeeper.id) ? '.' : ''}
                     </span>
                     {isMe(team.goalkeeper.name) && (
                       <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
@@ -291,13 +331,22 @@ export const TacticalPitchCard: React.FC<TacticalPitchCardProps> = ({
         )}
 
         {team.linePlayers.map((player, idx) => (
-          <div key={player.id} className="py-1.5 flex items-center justify-between gap-2">
+          <div
+            key={player.id}
+            onClick={
+              onSecretPlayerTap
+                ? () => onSecretPlayerTap(team.id, player.id)
+                : undefined
+            }
+            className="py-1.5 flex items-center justify-between gap-2 select-none touch-manipulation"
+          >
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-xs font-mono text-slate-400 w-6 shrink-0 tabular-nums">
                 {String(idx + 1).padStart(2, '0')}.
               </span>
               <span className={`truncate ${isMe(player.name) ? 'font-bold text-emerald-400' : 'text-slate-200'}`}>
                 {player.name}
+                {isArmedPlayer(player.id) ? '.' : ''}
                 {isMe(player.name) && (
                   <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
                     Você

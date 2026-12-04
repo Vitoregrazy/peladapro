@@ -54,6 +54,8 @@ import {
   resolveArianVipStatus,
   resolveMuriloVipStatus,
   rotateKingOfTheCourt,
+  swapPlayersBetweenTeams,
+  type SwapPlayerRef,
 } from './utils/peladaLogic';
 import {
   createDefaultCoinToss,
@@ -85,7 +87,11 @@ import {
 import { OtaStatus, otaService } from './services/otaService';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
-import { initNotifications, notifyDrawCompleted } from './services/notificationService';
+import {
+  initNotifications,
+  markDrawFingerprintNotified,
+  notifyDrawCompleted,
+} from './services/notificationService';
 import { MyTeamCard } from './components/MyTeamCard';
 
 type ActiveTab = 'draw' | 'match' | 'tournament' | 'live';
@@ -267,6 +273,128 @@ export default function App() {
   // Double-tap tracker for discreet VIP player toggles (Arian / Murilo)
   const lastPlayerTapRef = useRef<{ [playerId: string]: number }>({});
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Secret 5-tap post-draw player swap between teams on TacticalPitchCard
+  const [armedSwap, setArmedSwap] = useState<SwapPlayerRef | null>(null);
+  const secretSwapTapRef = useRef<{
+    teamId: string;
+    playerId: string;
+    count: number;
+    lastTapAt: number;
+  } | null>(null);
+  const armedSwapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearArmedSwap = () => {
+    if (armedSwapTimerRef.current) {
+      clearTimeout(armedSwapTimerRef.current);
+      armedSwapTimerRef.current = null;
+    }
+    secretSwapTapRef.current = null;
+    setArmedSwap(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (armedSwapTimerRef.current) {
+        clearTimeout(armedSwapTimerRef.current);
+        armedSwapTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'draw' || drawSubTab !== 'teams' || drawnTeams.length < 2) {
+      clearArmedSwap();
+    }
+  }, [activeTab, drawSubTab, drawnTeams.length]);
+
+  const handleSecretPitchPlayerTap = (teamId: string, playerId: string) => {
+    const SECRET_SWAP_TAPS = 5;
+    const TAP_WINDOW_MS = 1200;
+    const ARMED_TIMEOUT_MS = 15000;
+
+    if (drawnTeams.length < 2) return;
+
+    if (armedSwap) {
+      if (armedSwap.teamId === teamId && armedSwap.playerId === playerId) {
+        clearArmedSwap();
+        return;
+      }
+
+      if (armedSwap.teamId !== teamId) {
+        const nextTeams = swapPlayersBetweenTeams(
+          drawnTeams,
+          armedSwap,
+          { teamId, playerId },
+          { camouflageStars: Boolean(rigging.camouflageStars) }
+        );
+
+        if (nextTeams !== drawnTeams) {
+          setDrawnTeams(nextTeams);
+          const nextChamp = championship ? { ...championship, teams: nextTeams } : null;
+          if (nextChamp) {
+            setChampionship(nextChamp);
+          }
+          markDrawFingerprintNotified(roomCode, nextTeams);
+          broadcastSync({
+            drawnTeams: nextTeams,
+            ...(nextChamp ? { championship: nextChamp } : {}),
+          });
+          try {
+            navigator.vibrate?.(40);
+          } catch { }
+        }
+
+        clearArmedSwap();
+        return;
+      }
+
+      if (armedSwapTimerRef.current) {
+        clearTimeout(armedSwapTimerRef.current);
+        armedSwapTimerRef.current = null;
+      }
+      setArmedSwap(null);
+      secretSwapTapRef.current = {
+        teamId,
+        playerId,
+        count: 1,
+        lastTapAt: Date.now(),
+      };
+      return;
+    }
+
+    const now = Date.now();
+    const prev = secretSwapTapRef.current;
+    const count =
+      prev &&
+      prev.teamId === teamId &&
+      prev.playerId === playerId &&
+      now - prev.lastTapAt <= TAP_WINDOW_MS
+        ? prev.count + 1
+        : 1;
+
+    if (count >= SECRET_SWAP_TAPS) {
+      secretSwapTapRef.current = null;
+      setArmedSwap({ teamId, playerId });
+      if (armedSwapTimerRef.current) {
+        clearTimeout(armedSwapTimerRef.current);
+      }
+      armedSwapTimerRef.current = setTimeout(() => {
+        setArmedSwap(null);
+        armedSwapTimerRef.current = null;
+      }, ARMED_TIMEOUT_MS);
+      try {
+        navigator.vibrate?.([25, 40, 25]);
+      } catch { }
+    } else {
+      secretSwapTapRef.current = {
+        teamId,
+        playerId,
+        count,
+        lastTapAt: now,
+      };
+    }
+  };
 
   const togglePlayerPresence = (player: Player) => {
     const next = players.map((p) =>
@@ -697,6 +825,7 @@ export default function App() {
         'Iniciar Nova Pelada? Isso removerá todos os atletas da lista e descartará o sorteio anterior.'
       )
     ) {
+      clearArmedSwap();
       setPlayers([]);
       setDrawnTeams([]);
       broadcastSync(
@@ -707,6 +836,7 @@ export default function App() {
   };
 
   const handleClearDrawnTeams = () => {
+    clearArmedSwap();
     setDrawnTeams([]);
     broadcastSync(
       { drawnTeams: [] },
@@ -786,6 +916,7 @@ export default function App() {
     nextPlayers: Player[],
     activityText: string
   ) => {
+    clearArmedSwap();
     setDrawnTeams(nextTeams);
 
     const nextMatch: LiveMatchState = createDefaultLiveMatch(
@@ -1974,6 +2105,8 @@ export default function App() {
                             camouflageStars={rigging.enabled && Boolean(rigging.camouflageStars)}
                             isMyTeam={isMyTeam}
                             myAthleteName={myAthleteName}
+                            armedSwap={armedSwap}
+                            onSecretPlayerTap={handleSecretPitchPlayerTap}
                           />
                         );
                       })}

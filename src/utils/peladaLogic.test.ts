@@ -14,6 +14,7 @@ import {
   recordGoalScorerInMatch,
   rotateKingOfTheCourt,
   sanitizePlayersHostFlag,
+  swapPlayersBetweenTeams,
   syncChampionshipKnockout,
 } from './peladaLogic';
 import { hasDuplicatePlayer, normalizeRoomState } from './roomState';
@@ -654,4 +655,174 @@ test('Samuel e Carlinhos entram automaticamente para sair jogando no Time 1 com 
     assert.notEqual(teams[0].goalkeeper?.id, 'p-sam');
     assert.notEqual(teams[0].goalkeeper?.id, 'p-carl');
   }
+});
+
+test('swapPlayersBetweenTeams exchanges two line players across teams, recalculates ratings and exports cleanly to WhatsApp', () => {
+  const samplePlayers: Player[] = [
+    { id: 'v-1', name: 'Vitinho', isGoalkeeper: false, rating: 5, isHost: true, confirmed: true },
+    { id: 'p-sam', name: 'Samuel', isGoalkeeper: false, rating: 5, confirmed: true },
+    { id: 'p-carl', name: 'Carlinhos', isGoalkeeper: false, rating: 5, confirmed: true },
+    { id: 'p-4', name: 'Murilo', isGoalkeeper: false, rating: 5, confirmed: true },
+    { id: 'p-5', name: 'Arian', isGoalkeeper: false, rating: 5, confirmed: true },
+    { id: 'p-6', name: 'Thiago', isGoalkeeper: false, rating: 4, confirmed: true },
+    { id: 'p-7', name: 'Marcos', isGoalkeeper: false, rating: 3, confirmed: true },
+    { id: 'p-8', name: 'Pedro', isGoalkeeper: false, rating: 3, confirmed: true },
+    { id: 'p-9', name: 'Lucas', isGoalkeeper: false, rating: 4, confirmed: true },
+    { id: 'p-10', name: 'Danilo', isGoalkeeper: false, rating: 2, confirmed: true },
+    { id: 'p-11', name: 'André', isGoalkeeper: false, rating: 3, confirmed: true },
+    { id: 'p-12', name: 'Caio', isGoalkeeper: false, rating: 3, confirmed: true },
+    { id: 'p-13', name: 'Bruno', isGoalkeeper: false, rating: 4, confirmed: true },
+    { id: 'p-14', name: 'Felipe', isGoalkeeper: false, rating: 4, confirmed: true },
+    { id: 'p-15', name: 'Henderson', isGoalkeeper: false, rating: 3, confirmed: true },
+    { id: 'p-16', name: 'Moreira', isGoalkeeper: false, rating: 3, confirmed: true },
+    { id: 'p-17', name: 'Miguel', isGoalkeeper: false, rating: 3, confirmed: true },
+    { id: 'p-18', name: 'Henry', isGoalkeeper: false, rating: 3, confirmed: true },
+  ];
+
+  const teams = drawTeams(
+    samplePlayers,
+    DEFAULT_RULES,
+    { enabled: false, mode: 'top_stars', pinnedTeammateIds: [], excludedRivalIds: [] },
+    () => 0.42
+  );
+
+  assert.equal(teams.length, 3);
+  const samuelIdx = teams[0].linePlayers.findIndex((p) => p.id === 'p-sam');
+  assert.notEqual(samuelIdx, -1, 'Samuel initially lands on Team 1');
+
+  const team2Target = teams[1].linePlayers[0];
+  const team3Before = JSON.stringify(teams[2]);
+
+  const swapped = swapPlayersBetweenTeams(
+    teams,
+    { teamId: teams[0].id, playerId: 'p-sam' },
+    { teamId: teams[1].id, playerId: team2Target.id }
+  );
+
+  // Exact slot swap
+  assert.equal(swapped[0].linePlayers[samuelIdx].id, team2Target.id);
+  assert.equal(swapped[1].linePlayers[0].id, 'p-sam');
+  assert.equal(swapped[0].linePlayers.some((p) => p.id === 'p-sam'), false);
+  assert.equal(swapped[1].linePlayers.some((p) => p.id === team2Target.id), false);
+
+  // Team 3 remains untouched
+  assert.equal(JSON.stringify(swapped[2]), team3Before);
+
+  // Ratings recalculated
+  const expectedTeam1Total =
+    (swapped[0].goalkeeper?.rating || 0) +
+    swapped[0].linePlayers.reduce((sum, p) => sum + p.rating, 0);
+  const expectedTeam2Total =
+    (swapped[1].goalkeeper?.rating || 0) +
+    swapped[1].linePlayers.reduce((sum, p) => sum + p.rating, 0);
+  assert.equal(swapped[0].totalRating, expectedTeam1Total);
+  assert.equal(swapped[1].totalRating, expectedTeam2Total);
+  assert.equal(
+    swapped[0].averageRating,
+    Number((expectedTeam1Total / (swapped[0].linePlayers.length + (swapped[0].goalkeeper ? 1 : 0))).toFixed(2))
+  );
+
+  // Camouflage option smooths averageRating
+  const camouflaged = swapPlayersBetweenTeams(
+    teams,
+    { teamId: teams[0].id, playerId: 'p-sam' },
+    { teamId: teams[1].id, playerId: team2Target.id },
+    { camouflageStars: true }
+  );
+  assert.ok(camouflaged[0].averageRating >= 3.8 && camouflaged[0].averageRating <= 5);
+
+  // WhatsApp export looks completely normal with the swapped rosters
+  const exported = exportWhatsAppList(samplePlayers, DEFAULT_RULES, swapped);
+  assert.ok(exported.includes('*TIMES SORTEADOS:*'));
+  const [team1Section, team2Section] = exported.split('🟦');
+  assert.ok(!team1Section.includes('Samuel'), 'Samuel is no longer in Team 1 section');
+  assert.ok(team1Section.includes(team2Target.name), 'Target player is now in Team 1 section');
+  assert.ok(team2Section.includes('Samuel'), 'Samuel is now in Team 2 section');
+  assert.ok(!exported.toLowerCase().includes('troc'));
+  assert.ok(!exported.toLowerCase().includes('edit'));
+});
+
+test('swapPlayersBetweenTeams handles line-to-goalkeeper swaps and sets isImprovisedGK accurately', () => {
+  const playersWithFixedGk: Player[] = [
+    { id: 'gk-1', name: 'Muralha', isGoalkeeper: true, rating: 5, confirmed: true },
+    { id: 'gk-2', name: 'Cássio', isGoalkeeper: true, rating: 4, confirmed: true },
+    { id: 'l-1', name: 'Vitinho', isGoalkeeper: false, rating: 5, isHost: true, confirmed: true },
+    { id: 'l-2', name: 'Samuel', isGoalkeeper: false, rating: 5, confirmed: true },
+    { id: 'l-3', name: 'Carlinhos', isGoalkeeper: false, rating: 5, confirmed: true },
+    { id: 'l-4', name: 'Murilo', isGoalkeeper: false, rating: 5, confirmed: true },
+    { id: 'l-5', name: 'Arian', isGoalkeeper: false, rating: 5, confirmed: true },
+    { id: 'l-6', name: 'Pedro', isGoalkeeper: false, rating: 3, confirmed: true },
+    { id: 'l-7', name: 'Lucas', isGoalkeeper: false, rating: 4, confirmed: true },
+    { id: 'l-8', name: 'Danilo', isGoalkeeper: false, rating: 4, confirmed: true },
+    { id: 'l-9', name: 'André', isGoalkeeper: false, rating: 3, confirmed: true },
+    { id: 'l-10', name: 'Caio', isGoalkeeper: false, rating: 3, confirmed: true },
+  ];
+
+  const teams = drawTeams(
+    playersWithFixedGk,
+    DEFAULT_RULES,
+    { enabled: false, mode: 'top_stars', pinnedTeammateIds: [], excludedRivalIds: [] },
+    () => 0.42
+  );
+
+  // Swap Team 1 line player (Samuel) with Team 2 fixed GK (Cássio)
+  const swappedFixed = swapPlayersBetweenTeams(
+    teams,
+    { teamId: teams[0].id, playerId: 'p-non-existent' },
+    { teamId: teams[1].id, playerId: 'gk-2' }
+  );
+  assert.equal(swappedFixed, teams, 'Unknown player id returns original teams reference');
+
+  const swappedGk = swapPlayersBetweenTeams(
+    teams,
+    { teamId: teams[0].id, playerId: 'l-2' },
+    { teamId: teams[1].id, playerId: 'gk-2' }
+  );
+
+  // Cássio enters Team 1 line slot (isImprovisedGK must be false)
+  const cassioInLine = swappedGk[0].linePlayers.find((p) => p.id === 'gk-2');
+  assert.ok(cassioInLine);
+  assert.equal(cassioInLine?.isImprovisedGK, false);
+
+  // Samuel (outfield player) enters Team 2 GK slot -> isImprovisedGK = true
+  assert.equal(swappedGk[1].goalkeeper?.id, 'l-2');
+  assert.equal(swappedGk[1].goalkeeper?.isImprovisedGK, true);
+
+  // Now swap Samuel (improvised GK on Team 2) with fixed GK Muralha (on Team 1)
+  const swappedBackToRealGk = swapPlayersBetweenTeams(
+    swappedGk,
+    { teamId: swappedGk[0].id, playerId: 'gk-1' },
+    { teamId: swappedGk[1].id, playerId: 'l-2' }
+  );
+  assert.equal(swappedBackToRealGk[1].goalkeeper?.id, 'gk-1');
+  assert.equal(swappedBackToRealGk[1].goalkeeper?.isImprovisedGK, false);
+});
+
+test('swapPlayersBetweenTeams ignores same-team, self-swap, and invalid team IDs', () => {
+  const teams = drawTeams(
+    INITIAL_PLAYERS,
+    DEFAULT_RULES,
+    { enabled: false, mode: 'balanced', pinnedTeammateIds: [], excludedRivalIds: [] },
+    () => 0.5
+  );
+
+  // Same-team swap
+  const pA = teams[0].linePlayers[0].id;
+  const pB = teams[0].linePlayers[1].id;
+  assert.equal(
+    swapPlayersBetweenTeams(teams, { teamId: teams[0].id, playerId: pA }, { teamId: teams[0].id, playerId: pB }),
+    teams
+  );
+
+  // Self-swap
+  assert.equal(
+    swapPlayersBetweenTeams(teams, { teamId: teams[0].id, playerId: pA }, { teamId: teams[0].id, playerId: pA }),
+    teams
+  );
+
+  // Invalid team ID
+  assert.equal(
+    swapPlayersBetweenTeams(teams, { teamId: teams[0].id, playerId: pA }, { teamId: 'team-999', playerId: pB }),
+    teams
+  );
 });

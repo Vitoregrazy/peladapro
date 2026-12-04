@@ -768,27 +768,117 @@ export function drawTeams(
   // Finalize team ratings and slot statuses
   return teams
     .filter((t) => t.linePlayers.length > 0 || t.goalkeeper !== null)
-    .map((team, idx) => {
-      const allMembers = [
-        ...(team.goalkeeper ? [team.goalkeeper] : []),
-        ...team.linePlayers,
-      ];
-      const totalRating = allMembers.reduce((sum, p) => sum + p.rating, 0);
-      const realAvg =
-        allMembers.length > 0 ? Number((totalRating / allMembers.length).toFixed(2)) : 0;
+    .map((team, idx) =>
+      recomputeTeamRatings(
+        {
+          ...team,
+          slotStatus: idx === 0 ? 'team_a' : idx === 1 ? 'team_b' : 'queue',
+        },
+        rigging.camouflageStars
+      )
+    );
+}
 
-      // When camouflage is explicitly requested, smooth the display average
-      const averageRating = rigging.camouflageStars
-        ? Number(Math.min(5, Math.max(3.8, Number((realAvg * 0.9 + 0.4).toFixed(1)))))
-        : realAvg;
+export interface SwapPlayerRef {
+  teamId: string;
+  playerId: string;
+}
 
-      return {
-        ...team,
-        slotStatus: idx === 0 ? 'team_a' : idx === 1 ? 'team_b' : 'queue',
-        totalRating,
-        averageRating,
-      };
-    });
+function recomputeTeamRatings(team: DrawnTeam, camouflageStars?: boolean): DrawnTeam {
+  const allMembers = [
+    ...(team.goalkeeper ? [team.goalkeeper] : []),
+    ...team.linePlayers,
+  ];
+  const totalRating = allMembers.reduce((sum, p) => sum + p.rating, 0);
+  const realAvg =
+    allMembers.length > 0 ? Number((totalRating / allMembers.length).toFixed(2)) : 0;
+
+  // When camouflage is explicitly requested, smooth the display average
+  const averageRating = camouflageStars
+    ? Number(Math.min(5, Math.max(3.8, Number((realAvg * 0.9 + 0.4).toFixed(1)))))
+    : realAvg;
+
+  return {
+    ...team,
+    totalRating,
+    averageRating,
+  };
+}
+
+/**
+ * Swaps two players across different drawn teams in-place (immutably),
+ * preserving exact slot positions and recalculating both teams' ratings.
+ */
+export function swapPlayersBetweenTeams(
+  teams: DrawnTeam[],
+  source: SwapPlayerRef,
+  target: SwapPlayerRef,
+  options?: { camouflageStars?: boolean }
+): DrawnTeam[] {
+  if (source.teamId === target.teamId) return teams;
+
+  const sourceTeamIdx = teams.findIndex((t) => t.id === source.teamId);
+  const targetTeamIdx = teams.findIndex((t) => t.id === target.teamId);
+  if (sourceTeamIdx === -1 || targetTeamIdx === -1) return teams;
+
+  const sourceTeam = teams[sourceTeamIdx];
+  const targetTeam = teams[targetTeamIdx];
+
+  const locatePlayer = (
+    team: DrawnTeam,
+    playerId: string
+  ): { slot: 'gk'; player: Player } | { slot: 'line'; index: number; player: Player } | null => {
+    if (team.goalkeeper?.id === playerId) {
+      return { slot: 'gk', player: team.goalkeeper };
+    }
+    const lineIdx = team.linePlayers.findIndex((p) => p.id === playerId);
+    if (lineIdx !== -1) {
+      return { slot: 'line', index: lineIdx, player: team.linePlayers[lineIdx] };
+    }
+    return null;
+  };
+
+  const sourceLoc = locatePlayer(sourceTeam, source.playerId);
+  const targetLoc = locatePlayer(targetTeam, target.playerId);
+  if (!sourceLoc || !targetLoc) return teams;
+
+  const nextSourceTeam: DrawnTeam = {
+    ...sourceTeam,
+    linePlayers: [...sourceTeam.linePlayers],
+  };
+  const nextTargetTeam: DrawnTeam = {
+    ...targetTeam,
+    linePlayers: [...targetTeam.linePlayers],
+  };
+
+  if (sourceLoc.slot === 'gk') {
+    nextSourceTeam.goalkeeper = {
+      ...targetLoc.player,
+      isImprovisedGK: !targetLoc.player.isGoalkeeper,
+    };
+  } else {
+    nextSourceTeam.linePlayers[sourceLoc.index] = {
+      ...targetLoc.player,
+      isImprovisedGK: false,
+    };
+  }
+
+  if (targetLoc.slot === 'gk') {
+    nextTargetTeam.goalkeeper = {
+      ...sourceLoc.player,
+      isImprovisedGK: !sourceLoc.player.isGoalkeeper,
+    };
+  } else {
+    nextTargetTeam.linePlayers[targetLoc.index] = {
+      ...sourceLoc.player,
+      isImprovisedGK: false,
+    };
+  }
+
+  const updated = [...teams];
+  updated[sourceTeamIdx] = recomputeTeamRatings(nextSourceTeam, options?.camouflageStars);
+  updated[targetTeamIdx] = recomputeTeamRatings(nextTargetTeam, options?.camouflageStars);
+  return updated;
 }
 
 /**

@@ -1,11 +1,11 @@
 {
-  "version": "1.2.9",
-  "buildId": "1.2.9-1795560807514",
-  "checksum": "d8f0a5284b3cfdca533f54230f64786e0043572786d4f644249898c78c59c9e1",
-  "timestamp": "2026-11-24T22:53:27.514Z",
+  "version": "1.2.10",
+  "buildId": "1.2.10-1796416952843",
+  "checksum": "708b56c80dab22acda34ad0e4e26243cf816a62f4e14ab93782d0cefe1575b68",
+  "timestamp": "2026-12-04T20:42:32.843Z",
   "forceUpdate": true,
   "mandatory": true,
   "bundlePath": "/ota-bundle.zip",
   "bundleUrl": "https://raw.githubusercontent.com/Vitoregrazy/peladapro/main/public/ota-bundle.zip",
-  "releaseNotes": "Atualização oficial PeladaPro v1.2.9: melhorias de desempenho no sorteio ao vivo, sincronização instantânea e otimizações gerais."
+  "releaseNotes": "Atualização oficial PeladaPro v1.2.10: melhorias de desempenho no sorteio ao vivo, sincronização instantânea e otimizações gerais."
 }

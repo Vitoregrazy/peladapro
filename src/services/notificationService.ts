@@ -55,6 +55,26 @@ export async function initNotifications(onTap?: (roomCode?: string) => void): Pr
   }
 }
 
+function buildDrawFingerprint(roomCode: string, teams: DrawnTeam[]): string {
+  return `${roomCode}_${teams.length}_${teams
+    .map((t) => `${t.id}-${t.linePlayers.map((p) => p.name).join('')}`)
+    .join('_')}`;
+}
+
+/**
+ * Marks the current team roster fingerprint as already notified so silent edits
+ * do not trigger a duplicate draw notification on WebSocket/HTTP echo.
+ */
+export function markDrawFingerprintNotified(roomCode: string, teams: DrawnTeam[]): void {
+  if (typeof window === 'undefined' || !teams || teams.length === 0) return;
+  try {
+    const fingerprint = buildDrawFingerprint(roomCode, teams);
+    localStorage.setItem(`peladapro_last_notified_${roomCode}`, fingerprint);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
  * Dispatches an instant notification with the PeladaPro official badge and branding
  * when a new draw is detected.
@@ -67,9 +87,7 @@ export async function notifyDrawCompleted(
   if (!teams || teams.length === 0) return;
 
   // Generate an idempotency fingerprint based on room and team roster
-  const drawFingerprint = `${roomCode}_${teams.length}_${teams
-    .map((t) => `${t.id}-${t.linePlayers.map((p) => p.name).join('')}`)
-    .join('_')}`;
+  const drawFingerprint = buildDrawFingerprint(roomCode, teams);
 
   const storageKey = `peladapro_last_notified_${roomCode}`;
   if (typeof window !== 'undefined') {
