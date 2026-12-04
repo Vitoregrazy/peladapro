@@ -71,7 +71,7 @@ export const WhatsAppModal: React.FC<WhatsAppModalProps> = ({
   if (!isOpen) return null;
 
   const inviteUrl = generateInviteLink(roomCode);
-  const inviteMessage = `⚽ *PELADAPRO — CONFIRMAÇÃO DE PRESENÇA*\n🏟️ *Sala Oficial:* ${roomCode}\n\nGalera, confirmem sua presença ou adicionem o nome pelo link abaixo para entrar no sorteio:\n👉 ${inviteUrl}\n\n_PeladaPro — O App Oficial dos Peladeiros_ ⚽🔥`;
+  const inviteMessage = `⚽ *PELADAPRO — CAMPINHOS E LISTA OFICIAL*\n🏟️ *Sala Oficial:* ${roomCode}\n\nGalera, acompanhem os campinhos sorteados e a lista oficial pelo link abaixo:\n👉 ${inviteUrl}\n\n_PeladaPro — O App Oficial dos Peladeiros_ ⚽🔥`;
 
   const parsedPreview = parseWhatsAppList(rawText);
   const totalParsed = parsedPreview.goalkeepers.length + parsedPreview.linePlayers.length;

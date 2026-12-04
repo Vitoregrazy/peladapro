@@ -6,6 +6,7 @@ interface TacticalPitchCardProps {
   index: number;
   rules: MatchRules;
   camouflageStars?: boolean;
+  hideRatings?: boolean;
   onSendToMatch?: () => void;
   isMyTeam?: boolean;
   myAthleteName?: string | null;
@@ -91,6 +92,7 @@ export const TacticalPitchCard: React.FC<TacticalPitchCardProps> = ({
   index,
   rules,
   camouflageStars = false,
+  hideRatings = false,
   isMyTeam = false,
   myAthleteName = null,
   armedSwap = null,
@@ -165,12 +167,14 @@ export const TacticalPitchCard: React.FC<TacticalPitchCardProps> = ({
             )}
           </h3>
         </div>
-        <div className="text-right">
-          <div className="text-xs text-slate-400">Força Média</div>
-          <div className="text-sm font-mono font-semibold text-amber-400 tabular-nums">
-            {displayedAverage} ★
+        {!hideRatings && (
+          <div className="text-right">
+            <div className="text-xs text-slate-400">Força Média</div>
+            <div className="text-sm font-mono font-semibold text-amber-400 tabular-nums">
+              {displayedAverage} ★
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Tactical SVG Pitch Preview */}
@@ -322,7 +326,7 @@ export const TacticalPitchCard: React.FC<TacticalPitchCardProps> = ({
                 )}
               </span>
             </div>
-            {team.goalkeeper && (
+            {!hideRatings && team.goalkeeper && (
               <span className="text-xs font-mono text-slate-400 tabular-nums shrink-0">
                 {camouflageStars ? 4 : team.goalkeeper.rating}★
               </span>
@@ -354,9 +358,11 @@ export const TacticalPitchCard: React.FC<TacticalPitchCardProps> = ({
                 )}
               </span>
             </div>
-            <span className="text-xs font-mono text-slate-400 tabular-nums shrink-0">
-              {camouflageStars ? 4 : player.rating}★
-            </span>
+            {!hideRatings && (
+              <span className="text-xs font-mono text-slate-400 tabular-nums shrink-0">
+                {camouflageStars ? 4 : player.rating}★
+              </span>
+            )}
           </div>
         ))}
       </div>

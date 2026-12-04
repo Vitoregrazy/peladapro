@@ -57,7 +57,7 @@ const versionManifest = {
   mandatory: true,
   bundlePath: '/ota-bundle.zip',
   bundleUrl: 'https://raw.githubusercontent.com/Vitoregrazy/peladapro/main/public/ota-bundle.zip',
-  releaseNotes: `Atualização oficial PeladaPro v${version}: melhorias de desempenho no sorteio ao vivo, sincronização instantânea e otimizações gerais.`,
+  releaseNotes: `Atualização oficial PeladaPro v${version}: Modo Jogador (Campinhos e Lista sem notas) e acesso completo de Organizador protegido por PIN.`,
 };
 
 fs.writeFileSync(

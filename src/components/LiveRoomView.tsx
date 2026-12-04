@@ -49,7 +49,7 @@ export const LiveRoomView: React.FC<LiveRoomViewProps> = ({
   const shareUrl = generateInviteLink(roomCode);
 
   const handleCopyInviteLink = async () => {
-    const inviteMessage = `⚽ *PELADAPRO — CONFIRMAÇÃO DE PRESENÇA*\n🏟️ *Sala:* ${roomCode}\n📲 *Toque no link abaixo para confirmar se vai jogar:*\n${shareUrl}`;
+    const inviteMessage = `⚽ *PELADAPRO — CAMPINHOS E LISTA OFICIAL*\n🏟️ *Sala:* ${roomCode}\n📲 *Toque no link abaixo para acompanhar os campinhos e a lista oficial:*\n${shareUrl}`;
     if (navigator.share) {
       try {
         await navigator.share({

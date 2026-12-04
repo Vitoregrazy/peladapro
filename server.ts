@@ -7,6 +7,8 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
 import roomsApiHandler from './api/rooms.js';
 import versionApiHandler from './api/version.js';
+import organizerAuthHandler from './api/organizer-auth.js';
+import { isValidServerOrganizerPin } from './src/utils/organizerPin.js';
 import {
   buildSeedRoom,
   getMemoryRoomsMap,
@@ -25,6 +27,7 @@ interface ClientConnection {
   clientId: string;
   roomCode: string | null;
   userName: string;
+  isOrganizer: boolean;
 }
 
 const clients = new Map<WebSocket, ClientConnection>();
@@ -60,6 +63,10 @@ async function startServer() {
     void roomsApiHandler(req, res);
   });
 
+  app.all('/api/organizer-auth', (req, res) => {
+    void organizerAuthHandler(req, res);
+  });
+
   // OTA Version Manifest and Static Bundle Routes
   app.all('/api/version', (req, res) => {
     void versionApiHandler(req, res);
@@ -91,6 +98,7 @@ async function startServer() {
       clientId,
       roomCode: null,
       userName: 'Convidado',
+      isOrganizer: false,
     });
 
     ws.on('message', (raw) => {
@@ -102,7 +110,8 @@ async function startServer() {
         if (msg.type === 'room:join') {
           const code = String(msg.roomCode || 'SOC-10').toUpperCase().trim();
           const userName = String(msg.userName || 'Atleta Convidado').trim();
-          const role = msg.role === 'host' ? 'host' : 'guest';
+          const isOrg = isValidServerOrganizerPin(msg.organizerPin, process.env.ORGANIZER_PIN);
+          const role = isOrg && msg.role === 'host' ? 'host' : 'guest';
 
           let room = rooms.get(code);
           if (!room) {
@@ -112,6 +121,7 @@ async function startServer() {
 
           conn.roomCode = code;
           conn.userName = userName;
+          conn.isOrganizer = isOrg;
 
           // Idempotent participant add (deduplicate by clientId or seed name)
           room.participants = room.participants.filter(
@@ -141,6 +151,9 @@ async function startServer() {
         if (!room) return;
 
         if (msg.type === 'room:sync_full') {
+          if (!conn.isOrganizer && !isValidServerOrganizerPin(msg.organizerPin, process.env.ORGANIZER_PIN)) {
+            return;
+          }
           if (msg.payload) {
             if (Array.isArray(msg.payload.players)) room.players = msg.payload.players;
             if (msg.payload.rules) room.rules = msg.payload.rules;
@@ -166,6 +179,9 @@ async function startServer() {
           rooms.set(room.code, normalizeRoomState(room));
           broadcastRoomState(room.code);
         } else if (msg.type === 'room:add_player') {
+          if (!conn.isOrganizer && !isValidServerOrganizerPin(msg.organizerPin, process.env.ORGANIZER_PIN)) {
+            return;
+          }
           const newPlayer = msg.player;
           if (newPlayer && newPlayer.name && !hasDuplicatePlayer(room.players, newPlayer)) {
             room.players = sanitizePlayersHostFlag([...room.players, newPlayer]);
@@ -184,6 +200,9 @@ async function startServer() {
             broadcastRoomState(room.code);
           }
         } else if (msg.type === 'room:toggle_presence') {
+          if (!conn.isOrganizer && !isValidServerOrganizerPin(msg.organizerPin, process.env.ORGANIZER_PIN)) {
+            return;
+          }
           const target = room.players.find((p) => p.id === msg.playerId);
           if (target) {
             target.confirmed = !target.confirmed;

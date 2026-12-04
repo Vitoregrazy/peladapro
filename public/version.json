@@ -1,11 +1,11 @@
 {
-  "version": "1.2.11",
-  "buildId": "1.2.11-1796417719645",
-  "checksum": "9e21c73a24ceb5284a83daef6010b2ddff7dfa3a79b03b3216ace244ccec19e2",
-  "timestamp": "2026-12-04T20:55:19.645Z",
+  "version": "1.2.12",
+  "buildId": "1.2.12-1796422243194",
+  "checksum": "a3031e709c42419bf67cee7203c9fa34282d2665283b90883000ef19c1a671da",
+  "timestamp": "2026-12-04T22:10:43.194Z",
   "forceUpdate": true,
   "mandatory": true,
   "bundlePath": "/ota-bundle.zip",
   "bundleUrl": "https://raw.githubusercontent.com/Vitoregrazy/peladapro/main/public/ota-bundle.zip",
-  "releaseNotes": "Atualização oficial PeladaPro v1.2.11: melhorias de desempenho no sorteio ao vivo, sincronização instantânea e otimizações gerais."
+  "releaseNotes": "Atualização oficial PeladaPro v1.2.12: Modo Jogador (Campinhos e Lista sem notas) e acesso completo de Organizador protegido por PIN."
 }

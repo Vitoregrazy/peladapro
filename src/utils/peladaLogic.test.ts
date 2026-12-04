@@ -26,6 +26,14 @@ import {
   shouldBlockForMandatoryUpdate,
 } from '../services/otaHelpers';
 import { getLicenseStatus } from '../services/licenseService';
+import {
+  extractOrganizerPinFromRequest,
+  hashOrganizerPin,
+  isValidServerOrganizerPin,
+  verifyDefaultOrganizerPin,
+} from './organizerPin';
+import organizerAuthHandler from '../../api/organizer-auth';
+import roomsApiHandler from '../../api/rooms';
 import { MatchRules, Player, RiggingConfig } from '../types/pelada';
 
 test('parseWhatsAppList extracts goalkeepers and outfield players from typical WhatsApp text', () => {
@@ -833,4 +841,154 @@ test('getLicenseStatus returns permanent unlocked access for all users without t
   assert.equal(status.isVip, true);
   assert.equal(status.isExpired, false);
   assert.equal(status.isTrialActive, false);
+});
+
+test('organizerPin hashing, validation and request extraction work accurately', () => {
+  assert.equal(hashOrganizerPin('9876'), '5cc9917eb1597c41');
+  assert.equal(verifyDefaultOrganizerPin('9876'), true);
+  assert.equal(verifyDefaultOrganizerPin(' 9876 '), true);
+  assert.equal(verifyDefaultOrganizerPin('7391'), false);
+  assert.equal(verifyDefaultOrganizerPin('1234'), false);
+  assert.equal(verifyDefaultOrganizerPin('0000'), false);
+  assert.equal(verifyDefaultOrganizerPin(''), false);
+
+  assert.equal(isValidServerOrganizerPin('9876'), true);
+  assert.equal(isValidServerOrganizerPin('7391'), false);
+  assert.equal(isValidServerOrganizerPin('1234'), false);
+  assert.equal(isValidServerOrganizerPin('9988', '9988'), true);
+  assert.equal(isValidServerOrganizerPin('9876', '9988'), false);
+
+  assert.equal(
+    extractOrganizerPinFromRequest({ headers: { 'x-organizer-pin': '9876' } }),
+    '9876'
+  );
+  assert.equal(
+    extractOrganizerPinFromRequest({ headers: { Authorization: 'Bearer 9876' } }),
+    '9876'
+  );
+  assert.equal(
+    extractOrganizerPinFromRequest({ body: { organizerPin: ' 9876 ' } }),
+    '9876'
+  );
+});
+
+function createMockApiResponse() {
+  const resState: {
+    statusCode: number;
+    body: any;
+    headers: Record<string, string>;
+    ended: boolean;
+  } = {
+    statusCode: 200,
+    body: null,
+    headers: {},
+    ended: false,
+  };
+  const res = {
+    setHeader(key: string, value: string) {
+      resState.headers[key] = value;
+    },
+    status(code: number) {
+      resState.statusCode = code;
+      return res;
+    },
+    json(data: unknown) {
+      resState.body = data;
+      resState.ended = true;
+      return res;
+    },
+    end() {
+      resState.ended = true;
+      return res;
+    },
+  };
+  return { res, resState };
+}
+
+test('POST /api/organizer-auth validates organizer PIN and rejects wrong PIN', async () => {
+  const validCall = createMockApiResponse();
+  await organizerAuthHandler(
+    { method: 'POST', headers: {}, body: { pin: '9876' } },
+    validCall.res
+  );
+  assert.equal(validCall.resState.statusCode, 200);
+  assert.equal(validCall.resState.body?.pinVerified, true);
+
+  const invalidCall = createMockApiResponse();
+  await organizerAuthHandler(
+    { method: 'POST', headers: {}, body: { pin: '0000' } },
+    invalidCall.res
+  );
+  assert.equal(invalidCall.resState.statusCode, 401);
+  assert.equal(invalidCall.resState.body?.pinVerified, false);
+});
+
+test('/api/rooms allows public GET but requires valid organizer PIN for POST and PUT', async () => {
+  const publicGet = createMockApiResponse();
+  await roomsApiHandler(
+    { method: 'GET', headers: {}, query: { code: 'SOC-10' }, params: {} },
+    publicGet.res
+  );
+  assert.equal(publicGet.resState.statusCode, 200);
+  assert.ok(publicGet.resState.body?.room);
+
+  const unauthPut = createMockApiResponse();
+  await roomsApiHandler(
+    {
+      method: 'PUT',
+      headers: {},
+      query: { code: 'SOC-10' },
+      params: {},
+      body: { roomCode: 'SOC-10', payload: { players: [] } },
+    },
+    unauthPut.res
+  );
+  assert.equal(unauthPut.resState.statusCode, 401);
+  assert.equal(unauthPut.resState.body?.organizerAuthRequired, true);
+
+  const wrongPinPost = createMockApiResponse();
+  await roomsApiHandler(
+    {
+      method: 'POST',
+      headers: { 'x-organizer-pin': '1234' },
+      query: {},
+      params: {},
+      body: { name: 'Teste Bloqueado', hostName: 'Intruso' },
+    },
+    wrongPinPost.res
+  );
+  assert.equal(wrongPinPost.resState.statusCode, 401);
+
+  const authPost = createMockApiResponse();
+  await roomsApiHandler(
+    {
+      method: 'POST',
+      headers: { 'x-organizer-pin': '9876' },
+      query: {},
+      params: {},
+      body: { code: 'TST-99', name: 'Sala Protegida', hostName: 'Vitor' },
+    },
+    authPost.res
+  );
+  assert.equal(authPost.resState.statusCode, 200);
+  assert.equal(authPost.resState.body?.room?.code, 'TST-99');
+
+  const authPut = createMockApiResponse();
+  await roomsApiHandler(
+    {
+      method: 'PUT',
+      headers: { 'x-organizer-pin': '9876' },
+      query: { code: 'TST-99' },
+      params: {},
+      body: {
+        roomCode: 'TST-99',
+        payload: {
+          players: [{ id: 't-1', name: 'Vitor', isGoalkeeper: false, rating: 5, confirmed: true }],
+        },
+      },
+    },
+    authPut.res
+  );
+  assert.equal(authPut.resState.statusCode, 200);
+  assert.equal(authPut.resState.body?.room?.players?.length, 1);
 });

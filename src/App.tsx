@@ -11,6 +11,7 @@ import {
   EyeOff,
   FileSpreadsheet,
   KeyRound,
+  LogOut,
   MessageCircle,
   Play,
   Plus,
@@ -93,6 +94,14 @@ import {
   notifyDrawCompleted,
 } from './services/notificationService';
 import { MyTeamCard } from './components/MyTeamCard';
+import { OrganizerLoginModal } from './components/OrganizerLoginModal';
+import { PlayerViewerMode } from './components/PlayerViewerMode';
+import {
+  getOrganizerAuthHeaders,
+  getSavedOrganizerPin,
+  isOrganizerUnlocked,
+  lockOrganizerSession,
+} from './services/organizerAuth';
 
 type ActiveTab = 'draw' | 'match' | 'tournament' | 'live';
 type DrawSubTab = 'players' | 'teams' | 'rules';
@@ -117,12 +126,12 @@ interface HydratedState {
   updatedAt: number;
 }
 
-function loadInitialState(urlRoomCode?: string | null): HydratedState {
+function loadInitialState(urlRoomCode?: string | null, isOrg = false): HydratedState {
   const requestedRoom = urlRoomCode ? urlRoomCode.toUpperCase().trim() : null;
 
   if (typeof window === 'undefined') {
     return {
-      players: INITIAL_PLAYERS,
+      players: isOrg ? INITIAL_PLAYERS : [],
       drawnTeams: [],
       rules: DEFAULT_RULES,
       championship: null,
@@ -171,7 +180,7 @@ function loadInitialState(urlRoomCode?: string | null): HydratedState {
   }
 
   return {
-    players: requestedRoom ? [] : INITIAL_PLAYERS,
+    players: !isOrg || requestedRoom ? [] : INITIAL_PLAYERS,
     drawnTeams: [],
     rules: DEFAULT_RULES,
     championship: null,
@@ -181,11 +190,23 @@ function loadInitialState(urlRoomCode?: string | null): HydratedState {
 }
 
 export default function App() {
+  const [isOrganizer, setIsOrganizer] = useState<boolean>(() => isOrganizerUnlocked());
+  const isOrganizerRef = useRef<boolean>(isOrganizer);
+  isOrganizerRef.current = isOrganizer;
+
+  const [isOrganizerLoginOpen, setIsOrganizerLoginOpen] = useState(false);
+  const [organizerLoginNotice, setOrganizerLoginNotice] = useState<string | null>(null);
+  const [viewerTab, setViewerTab] = useState<'pitches' | 'list'>('pitches');
+
   const initialUrlRoom =
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('room')
       : null;
-  const initialHydrated = useMemo(() => loadInitialState(initialUrlRoom), [initialUrlRoom]);
+  const initialHydrated = useMemo(
+    () => loadInitialState(initialUrlRoom, isOrganizerUnlocked()),
+    [initialUrlRoom]
+  );
+  const prevDrawnCountRef = useRef<number>(initialHydrated.drawnTeams.length);
   const [activeTab, setActiveTab] = useState<ActiveTab>('draw');
   const [drawSubTab, setDrawSubTab] = useState<DrawSubTab>('players');
   const [players, setPlayers] = useState<Player[]>(initialHydrated.players);
@@ -215,8 +236,13 @@ export default function App() {
   // Inicializa notificações do PeladaPro e escuta toques na notificação
   useEffect(() => {
     void initNotifications((_targetRoom) => {
-      setActiveTab('draw');
-      setDrawSubTab('teams');
+      if (isOrganizerRef.current) {
+        setActiveTab('draw');
+        setDrawSubTab('teams');
+      } else {
+        setViewerTab('pitches');
+        setSelectedTeamView('all');
+      }
       setTimeout(() => {
         const el = document.getElementById('meu-time-anchor');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -514,18 +540,38 @@ export default function App() {
   const latestLocalStateRef = useRef({ players, drawnTeams, rules });
   latestLocalStateRef.current = { players, drawnTeams, rules };
 
-  // Auto-detect Check-in link from WhatsApp (?room=...&mode=checkin)
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const isCheckin =
-        params.get('mode') === 'checkin' ||
-        Boolean(params.get('room') && !params.get('admin'));
-      if (isCheckin) {
-        setIsCheckinModalOpen(true);
-      }
-    }
-  }, []);
+  const closeAllOrganizerModals = () => {
+    setShowDiscreetPanel(false);
+    setIsAddPlayerModalOpen(false);
+    setIsWhatsAppOpen(false);
+    setIsCheckinModalOpen(false);
+    setIsPixModalOpen(false);
+    setIsVipModalOpen(false);
+    setVipSecretOpenOnBoot(false);
+    setIsFifaCardOpen(false);
+    setSelectedFifaPlayer(null);
+    setSelectedFifaGoals(0);
+    clearArmedSwap();
+  };
+
+  const handleLockOrganizer = () => {
+    lockOrganizerSession();
+    setIsOrganizer(false);
+    closeAllOrganizerModals();
+    setOrganizerLoginNotice(null);
+    setViewerTab('pitches');
+    setSelectedTeamView('all');
+  };
+
+  const handleOrganizerAuthRevoked = () => {
+    lockOrganizerSession();
+    setIsOrganizer(false);
+    closeAllOrganizerModals();
+    setViewerTab('pitches');
+    setSelectedTeamView('all');
+    setOrganizerLoginNotice('Sessão de organizador expirada ou PIN alterado. Entre novamente.');
+    setIsOrganizerLoginOpen(true);
+  };
 
   // Connect to WebSocket Room + Vercel Database HTTP Sync Fallback
   useEffect(() => {
@@ -545,6 +591,11 @@ export default function App() {
       setCoinToss(clean.coinToss);
       setLiveMatch(clean.liveMatch);
       setChampionship(clean.championship);
+
+      if (!isOrganizerRef.current && prevDrawnCountRef.current === 0 && clean.drawnTeams.length > 0) {
+        setViewerTab('pitches');
+      }
+      prevDrawnCountRef.current = clean.drawnTeams.length;
 
       if (clean.drawnTeams && clean.drawnTeams.length > 0) {
         void notifyDrawCompleted(
@@ -577,7 +628,7 @@ export default function App() {
 
     const pollFallback = () => {
       // Bloqueia polling por 8 segundos após mutação local para não conflitar com edições rápidas
-      if (Date.now() - lastUserMutationAtRef.current < 8000) {
+      if (isOrganizerRef.current && Date.now() - lastUserMutationAtRef.current < 8000) {
         return;
       }
 
@@ -590,6 +641,17 @@ export default function App() {
 
           const serverUpdated = Number(serverRoom.updatedAt || 0);
 
+          if (!isOrganizerRef.current) {
+            if (
+              !serverRoom.isServerSeed &&
+              (serverUpdated !== stateUpdatedAtRef.current ||
+                (serverRoom.players.length > 0 && latestLocalStateRef.current.players.length === 0))
+            ) {
+              applyRemoteRoom(serverRoom);
+            }
+            return;
+          }
+
           // Só re-hidrata seed vazio do servidor se este dispositivo tiver estado salvo real (updatedAt > 0)
           if (
             serverRoom.isServerSeed ||
@@ -601,12 +663,19 @@ export default function App() {
             ) {
               void fetch(buildApiUrl(`/api/rooms/${encodeURIComponent(roomCode)}`), {
                 method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...getOrganizerAuthHeaders(),
+                },
                 body: JSON.stringify({
                   roomCode,
                   payload: { ...latestLocalStateRef.current },
                   updatedAt: stateUpdatedAtRef.current,
                 }),
+              }).then((putRes) => {
+                if (putRes.status === 401) {
+                  handleOrganizerAuthRevoked();
+                }
               });
             } else if (!serverRoom.isServerSeed && serverRoom.players.length > 0) {
               applyRemoteRoom(serverRoom);
@@ -657,12 +726,14 @@ export default function App() {
 
         socket.onopen = () => {
           setIsWsConnected(true);
+          const orgPin = getSavedOrganizerPin();
           socket?.send(
             JSON.stringify({
               type: 'room:join',
               roomCode,
-              userName,
-              role: 'host',
+              userName: isOrganizerRef.current ? userName : myAthleteNameRef.current || 'Atleta',
+              role: isOrganizerRef.current ? 'host' : 'guest',
+              ...(orgPin ? { organizerPin: orgPin } : {}),
             })
           );
         };
@@ -703,8 +774,8 @@ export default function App() {
         socket.close();
       }
     };
-    // Depende só da sala: o estado local é lido via latestLocalStateRef
-  }, [roomCode]);
+    // Depende da sala e do perfil (organizador vs jogador)
+  }, [roomCode, isOrganizer]);
 
   // Persist locally for offline APK resilience
   useEffect(() => {
@@ -736,7 +807,7 @@ export default function App() {
     }>,
     activityText?: string
   ) => {
-    if (isApplyingRemoteRef.current) return;
+    if (isApplyingRemoteRef.current || !isOrganizerRef.current) return;
     const now = Date.now();
     stateUpdatedAtRef.current = now;
     lastUserMutationAtRef.current = now;
@@ -774,6 +845,8 @@ export default function App() {
       // ignore
     }
 
+    const orgPin = getSavedOrganizerPin();
+
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({
@@ -781,6 +854,7 @@ export default function App() {
           payload: syncPayload,
           activityText,
           updatedAt: now,
+          ...(orgPin ? { organizerPin: orgPin } : {}),
         })
       );
       return;
@@ -796,7 +870,10 @@ export default function App() {
     // Persist directly to Vercel Database API (/api/rooms/:code)
     void fetch(buildApiUrl(`/api/rooms/${encodeURIComponent(roomCode)}`), {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...getOrganizerAuthHeaders(),
+      },
       signal: controller.signal,
       body: JSON.stringify({
         roomCode,
@@ -805,7 +882,13 @@ export default function App() {
         updatedAt: now,
       }),
     })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        if (res.status === 401) {
+          handleOrganizerAuthRevoked();
+          return null;
+        }
+        return res.ok ? res.json() : null;
+      })
       .then((data) => {
         if (data?.room) {
           setIsWsConnected(true);
@@ -1042,6 +1125,7 @@ export default function App() {
   };
 
   const handleGuestAddPlayer = async (newPlayer: Player) => {
+    if (!isOrganizerRef.current) return;
     lastUserMutationAtRef.current = Date.now();
     const sanitizedNew = sanitizePlayersHostFlag([newPlayer])[0];
     setPlayers((prev) => {
@@ -1051,11 +1135,13 @@ export default function App() {
       return sanitizePlayersHostFlag([...prev, sanitizedNew]);
     });
 
+    const orgPin = getSavedOrganizerPin();
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({
           type: 'room:add_player',
           player: sanitizedNew,
+          ...(orgPin ? { organizerPin: orgPin } : {}),
         })
       );
     }
@@ -1063,13 +1149,20 @@ export default function App() {
     try {
       const res = await fetch(buildApiUrl(`/api/rooms/${encodeURIComponent(roomCode)}`), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getOrganizerAuthHeaders(),
+        },
         body: JSON.stringify({
           roomCode,
           action: 'add_player',
           player: sanitizedNew,
         }),
       });
+      if (res.status === 401) {
+        handleOrganizerAuthRevoked();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         if (data?.room) {
@@ -1083,16 +1176,19 @@ export default function App() {
   };
 
   const handleGuestTogglePresence = async (playerId: string) => {
+    if (!isOrganizerRef.current) return;
     lastUserMutationAtRef.current = Date.now();
     setPlayers((prev) =>
       prev.map((p) => (p.id === playerId ? { ...p, confirmed: !p.confirmed } : p))
     );
 
+    const orgPin = getSavedOrganizerPin();
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({
           type: 'room:toggle_presence',
           playerId,
+          ...(orgPin ? { organizerPin: orgPin } : {}),
         })
       );
     }
@@ -1100,13 +1196,20 @@ export default function App() {
     try {
       const res = await fetch(buildApiUrl(`/api/rooms/${encodeURIComponent(roomCode)}`), {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getOrganizerAuthHeaders(),
+        },
         body: JSON.stringify({
           roomCode,
           action: 'toggle_presence',
           playerId,
         }),
       });
+      if (res.status === 401) {
+        handleOrganizerAuthRevoked();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         if (data?.room) {
@@ -1183,10 +1286,14 @@ export default function App() {
   };
 
   const handleCreateNewPrivateRoom = async (roomTitle: string, host: string) => {
+    if (!isOrganizerRef.current) return;
     try {
       const res = await fetch(buildApiUrl('/api/rooms'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getOrganizerAuthHeaders(),
+        },
         body: JSON.stringify({
           name: roomTitle,
           hostName: host,
@@ -1198,6 +1305,10 @@ export default function App() {
           },
         }),
       });
+      if (res.status === 401) {
+        handleOrganizerAuthRevoked();
+        return;
+      }
       const data = await res.json();
       if (data.room?.code) {
         setUserName(host);
@@ -1263,6 +1374,49 @@ export default function App() {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100">
         <OtaUpdateOverlay />
+      </div>
+    );
+  }
+
+  if (!isOrganizer) {
+    return (
+      <div
+        aria-hidden={isBootChecking}
+        className={
+          isBootChecking ? 'max-h-screen overflow-hidden pointer-events-none select-none' : ''
+        }
+      >
+        <OtaUpdateOverlay />
+        <PlayerViewerMode
+          roomCode={roomCode}
+          roomName={roomState?.name}
+          isConnected={isWsConnected}
+          players={players}
+          drawnTeams={drawnTeams}
+          rules={rules}
+          myAthleteName={myAthleteName}
+          onSelectMyAthlete={handleSelectMyAthlete}
+          viewerTab={viewerTab}
+          onViewerTabChange={setViewerTab}
+          selectedTeamView={selectedTeamView}
+          onSelectTeamView={setSelectedTeamView}
+          onOpenOrganizerLogin={() => {
+            setOrganizerLoginNotice(null);
+            setIsOrganizerLoginOpen(true);
+          }}
+        />
+        <OrganizerLoginModal
+          isOpen={isOrganizerLoginOpen}
+          onClose={() => {
+            setIsOrganizerLoginOpen(false);
+            setOrganizerLoginNotice(null);
+          }}
+          onUnlocked={() => {
+            setOrganizerLoginNotice(null);
+            setIsOrganizer(true);
+          }}
+          notice={organizerLoginNotice}
+        />
       </div>
     );
   }
@@ -1401,6 +1555,17 @@ export default function App() {
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">WhatsApp</span>
+          </button>
+
+          {/* Sair do Modo Organizador */}
+          <button
+            type="button"
+            onClick={handleLockOrganizer}
+            className="p-2 sm:px-2.5 sm:py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-amber-300 text-xs font-bold flex items-center gap-1 transition-colors active:scale-95"
+            title="Bloquear área do organizador (Modo Jogador)"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden lg:inline">Sair</span>
           </button>
         </div>
       </header>
@@ -2375,12 +2540,14 @@ export default function App() {
                 wsRef.current &&
                 wsRef.current.readyState === WebSocket.OPEN
               ) {
+                const orgPin = getSavedOrganizerPin();
                 wsRef.current.send(
                   JSON.stringify({
                     type: 'room:join',
                     roomCode: normalizedCode,
                     userName: normalizedName,
                     role: 'host',
+                    ...(orgPin ? { organizerPin: orgPin } : {}),
                   })
                 );
               }

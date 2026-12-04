@@ -5,13 +5,17 @@ import {
   getRoomState,
   saveRoomState,
 } from '../src/services/vercelDb.js';
+import {
+  extractOrganizerPinFromRequest,
+  isValidServerOrganizerPin,
+} from '../src/utils/organizerPin.js';
 import { sanitizePlayersHostFlag } from '../src/utils/peladaLogic.js';
 import { hasDuplicatePlayer, normalizeRoomState } from '../src/utils/roomState.js';
 
 export default async function handler(req: Request | any, res: Response | any) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Organizer-Pin');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
 
   if (req.method === 'OPTIONS') {
@@ -44,6 +48,15 @@ export default async function handler(req: Request | any, res: Response | any) {
     }
 
     if (req.method === 'POST') {
+      const candidatePin = extractOrganizerPinFromRequest(req);
+      if (!isValidServerOrganizerPin(candidatePin, process.env.ORGANIZER_PIN)) {
+        res.status(401).json({
+          error: 'Acesso restrito aos organizadores. Faça login com o PIN.',
+          organizerAuthRequired: true,
+        });
+        return;
+      }
+
       const { code: requestedCode, name, hostName, customState } = req.body || {};
       const randomSuffix = Math.floor(100 + Math.random() * 900);
       const code = requestedCode
@@ -82,6 +95,15 @@ export default async function handler(req: Request | any, res: Response | any) {
     }
 
     if (req.method === 'PUT' || req.method === 'PATCH') {
+      const candidatePin = extractOrganizerPinFromRequest(req);
+      if (!isValidServerOrganizerPin(candidatePin, process.env.ORGANIZER_PIN)) {
+        res.status(401).json({
+          error: 'Acesso restrito aos organizadores. Faça login com o PIN.',
+          organizerAuthRequired: true,
+        });
+        return;
+      }
+
       const { roomCode, payload, activityText, action, player, playerId, userName, role } =
         req.body || {};
       const targetCode = (queryCode || roomCode || 'SOC-10').toUpperCase().trim();

@@ -39,6 +39,10 @@
       "destination": "/api/version"
     },
     {
+      "source": "/api/organizer-auth",
+      "destination": "/api/organizer-auth"
+    },
+    {
       "source": "/((?!api/|version\\.json|ota-bundle\\.zip|assets/|.*\\..*).*)",
       "destination": "/index.html"
     }

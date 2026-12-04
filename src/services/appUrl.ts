@@ -25,12 +25,12 @@ export function getBaseAppUrl(): string {
 }
 
 /**
- * Gera o link oficial para convidados confirmarem presença direto pelo WhatsApp
+ * Gera o link oficial para os jogadores acompanharem os campinhos e a lista da pelada
  */
 export function generateInviteLink(roomCode: string): string {
   const base = getBaseAppUrl();
   const cleanCode = (roomCode || 'SOC-10').trim().toUpperCase();
-  return `${base}/?room=${encodeURIComponent(cleanCode)}&mode=checkin`;
+  return `${base}/?room=${encodeURIComponent(cleanCode)}`;
 }
 
 /**

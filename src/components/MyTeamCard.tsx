@@ -6,6 +6,7 @@ interface MyTeamCardProps {
   drawnTeams: DrawnTeam[];
   allPlayers: Player[];
   myAthleteName: string | null;
+  hideRatings?: boolean;
   onSelectAthlete: (name: string) => void;
   onScrollToTeam?: (teamId: string) => void;
 }
@@ -14,6 +15,7 @@ export const MyTeamCard: React.FC<MyTeamCardProps> = ({
   drawnTeams,
   allPlayers,
   myAthleteName,
+  hideRatings = false,
   onSelectAthlete,
   onScrollToTeam,
 }) => {
@@ -221,9 +223,11 @@ export const MyTeamCard: React.FC<MyTeamCardProps> = ({
                 {getMatchOrderDescription(myTeamIndex, drawnTeams)}
               </span>
             </div>
-            <span className="text-[11px] font-mono font-bold text-amber-400 shrink-0">
-              {myTeam.averageRating.toFixed(1)} ★ Força
-            </span>
+            {!hideRatings && (
+              <span className="text-[11px] font-mono font-bold text-amber-400 shrink-0">
+                {myTeam.averageRating.toFixed(1)} ★ Força
+              </span>
+            )}
           </div>
 
           {/* Teammates List */}
@@ -247,9 +251,11 @@ export const MyTeamCard: React.FC<MyTeamCardProps> = ({
                       {gkTeammate.name}
                     </span>
                   </div>
-                  <span className="text-[10px] font-mono text-amber-400 shrink-0">
-                    {gkTeammate.rating}★
-                  </span>
+                  {!hideRatings && (
+                    <span className="text-[10px] font-mono text-amber-400 shrink-0">
+                      {gkTeammate.rating}★
+                    </span>
+                  )}
                 </div>
               )}
 
@@ -270,9 +276,11 @@ export const MyTeamCard: React.FC<MyTeamCardProps> = ({
                       {mate.name}
                     </span>
                   </div>
-                  <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                    {mate.rating}★
-                  </span>
+                  {!hideRatings && (
+                    <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                      {mate.rating}★
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
